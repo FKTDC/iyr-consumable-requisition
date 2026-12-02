@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เบิกวัสดุสิ้นเปลือง</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="config.js"></script>
+<style>
+  :root{
+    --green:#1e7a46; --green-d:#155c34; --green-l:#e8f4ec;
+    --bg:#f3f5f4; --card:#fff; --text:#1d2421; --muted:#6b7570; --line:#dfe5e1;
+    --red:#c0392b; --amber:#b9770e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Sarabun',system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:15px}
+  header{position:sticky;top:0;z-index:20;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+  header h1{margin:0;font-size:18px;font-weight:700}
+  header button{background:none;border:0;color:#fff;text-decoration:underline;font:inherit;font-size:13px;cursor:pointer}
+  main{max-width:1100px;margin:0 auto;padding:14px 16px 110px}
+  .card{background:var(--card);border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .card h2{margin:0 0 12px;font-size:16px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  select,input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+  select:focus,input:focus{outline:2px solid var(--green);border-color:transparent}
+  .edit-banner{display:none;background:#fff6e0;border:1px solid #f0d58c;color:#7a5600;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px}
+  .edit-banner button{margin-left:8px}
+  .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}
+  .item{border:1.5px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:#fff;transition:border-color .15s}
+  .item.sel{border-color:var(--green);box-shadow:0 0 0 2px var(--green-l)}
+  .thumb{height:110px;display:flex;align-items:center;justify-content:center;background:#f7f8f7}
+  .thumb img{max-height:100px;max-width:90%;object-fit:contain}
+  .roll{width:62px;height:62px;border-radius:50%;box-shadow:inset 0 0 0 14px rgba(255,255,255,.55),0 2px 4px rgba(0,0,0,.15);position:relative}
+  .roll::after{content:'';position:absolute;inset:24px;border-radius:50%;background:#fff;box-shadow:inset 0 1px 2px rgba(0,0,0,.2)}
+  .box-ico{font-size:40px}
+  .info{padding:10px;flex:1;display:flex;flex-direction:column;gap:2px}
+  .info .nm{font-weight:600;font-size:14px;line-height:1.3}
+  .info .stk{font-size:12px;color:var(--muted)}
+  .stk.low{color:var(--amber)} .stk.out{color:var(--red)}
+  .qty{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-top:1px solid var(--line)}
+  .qty button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:18px;cursor:pointer}
+  .qty button.plus{background:var(--green);color:#fff;border-color:var(--green)}
+  .qty button:disabled{opacity:.35;cursor:not-allowed}
+  .qty input{width:56px;text-align:center;border:0;font:inherit;font-weight:700;font-size:16px;background:transparent}
+  .muted{color:var(--muted);font-size:13px}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);z-index:20}
+  .bar .in{max-width:1100px;margin:0 auto;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .btn{background:var(--green);color:#fff;border:0;border-radius:8px;padding:12px 18px;font:inherit;font-weight:600;cursor:pointer}
+  .btn:hover{background:var(--green-d)}
+  .btn.ghost{background:#fff;color:var(--green);border:1px solid var(--green)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;border-radius:8px;z-index:60;display:none;max-width:90%;text-align:center}
+  .toast.ok{background:var(--green)}
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-start;justify-content:center;z-index:50;overflow:auto;padding:24px 12px}
+  .modal.show{display:flex}
+  .sheet{background:#fff;border-radius:12px;width:100%;max-width:640px;padding:18px}
+  .sheet h3{margin:0 0 12px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+  th{background:var(--green-l)}
+  td.n,th.n{text-align:right}
+  .sigs{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+  .sigbox{border:1.5px dashed var(--line);border-radius:10px;padding:10px;text-align:center}
+  .sigbox canvas{width:100%;height:130px;background:#fafafa;border-radius:6px;touch-action:none;cursor:crosshair}
+  .sigbox .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:13px}
+  .sigbox input{margin-top:6px}
+  .link{background:none;border:0;color:var(--green);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
+  .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+  /* bill */
+  #bill{background:#fff;padding:22px;border:1px solid var(--line);border-radius:8px}
+  #bill .bh{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid var(--green);padding-bottom:10px;margin-bottom:12px}
+  #bill .bh h2{margin:0;color:var(--green);font-size:20px}
+  #bill .meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;font-size:14px;margin-bottom:12px}
+  #bill .bsig{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px;text-align:center;font-size:13px}
+  #bill .bsig img{height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto}
+  #bill .bsig .ln{border-top:1px solid #999;margin-top:4px;padding-top:4px}
+  .stamp{display:inline-block;border:2px solid var(--green);color:var(--green);border-radius:6px;padding:2px 8px;font-weight:700;font-size:12px}
+  .loading{display:flex;align-items:center;gap:8px}
+  .spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--green);border-radius:50%;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (max-width:640px){
+    .grid3{grid-template-columns:1fr}
+    .items{grid-template-columns:repeat(2,1fr);gap:8px}
+    .thumb{height:90px}
+    .sigs{grid-template-columns:1fr}
+  }
+  @media print{
+    body *{visibility:hidden}
+    #bill,#bill *{visibility:visible}
+    #bill{position:absolute;left:0;top:0;width:100%;border:0}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>เบิกวัสดุสิ้นเปลือง</h1>
+  <button id="btnEdit" type="button">แก้ไขใบเบิก</button>
+</header>
+
+<main>
+  <div class="edit-banner" id="editBanner">
+    กำลังแก้ไขใบเบิก <b id="editNo"></b> — เมื่อยืนยัน ใบเดิมจะถูกยกเลิกและบันทึกรายการใหม่แทน
+    <button class="link" id="cancelEdit" type="button">ยกเลิกการแก้ไข</button>
+  </div>
+
+  <section class="card">
+    <h2>1. ข้อมูลผู้เบิก</h2>
+    <div class="grid3">
+      <div>
+        <label for="shift">กะ (Shift)</label>
+        <select id="shift">
+          <option value="">-- เลือกกะ --</option>
+          <option>Day Shift</option>
+          <option>Night Shift</option>
+        </select>
+      </div>
+      <div>
+        <label for="dept">แผนก</label>
+        <select id="dept"><option value="">-- เลือกแผนก --</option></select>
+      </div>
+      <div>
+        <label for="requester">ชื่อผู้เบิก</label>
+        <input id="requester" type="text" placeholder="ชื่อ-นามสกุล / ชื่อเล่น" autocomplete="name">
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. เลือกรายการที่ต้องการเบิก</h2>
+    <input id="search" type="text" placeholder="ค้นหาชื่อสินค้า เช่น White, ม่วง, กล่องผัก">
+    <div id="itemsWrap"><p class="muted loading"><span class="spin"></span>กำลังโหลดรายการ...</p></div>
+  </section>
+</main>
+
+<div class="bar"><div class="in">
+  <div><b id="cntItems">0</b> รายการ · รวม <b id="cntQty">0</b> ชิ้น</div>
+  <button class="btn" id="btnReview" type="button">3. ตรวจสอบ และเซ็นชื่อ</button>
+</div></div>
+
+<!-- Review & sign -->
+<div class="modal" id="mReview">
+  <div class="sheet">
+    <h3>ตรวจสอบรายการเบิก</h3>
+    <div id="reviewMeta" class="muted" style="margin-bottom:8px"></div>
+    <table><thead><tr><th>#</th><th>รายการ</th><th class="n">จำนวน</th></tr></thead><tbody id="reviewBody"></tbody></table>
+    <div class="sigs">
+      <div class="sigbox">
+        <div class="row"><b>ลายเซ็นผู้เบิก</b><button class="link" data-clear="sigReq" type="button">ล้าง</button></div>
+        <canvas id="sigReq"></canvas>
+        <div class="muted" id="sigReqName"></div>
+      </div>
+      <div class="sigbox">
+        <div class="row"><b>ลายเซ็นผู้จ่าย</b><button class="link" data-clear="sigIss" type="button">ล้าง</button></div>
+        <canvas id="sigIss"></canvas>
+        <input id="issuer" type="text" placeholder="ชื่อผู้จ่าย">
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="btnBack" type="button">กลับไปแก้ไข</button>
+      <button class="btn" id="btnSubmit" type="button">ยืนยันการเบิก</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bill -->
+<div class="modal" id="mBill">
+  <div class="sheet">
+    <div id="bill"></div>
+    <div class="actions">
+      <button class="btn ghost" id="btnSaveImg" type="button">บันทึกเป็นรูป</button>
+      <button class="btn ghost" id="btnPrint" type="button">พิมพ์</button>
+      <button class="btn" id="btnNew" type="button">เบิกรายการใหม่</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit lookup -->
+<div class="modal" id="mEdit">
+  <div class="sheet" style="max-width:420px">
+    <h3>แก้ไขใบเบิก</h3>
+    <label for="editInput">เลขที่ใบเบิก</label>
+    <input id="editInput" type="text" placeholder="เช่น REQ-261202-001">
+    <p class="muted" id="lastBillHint"></p>
+    <div class="actions">
+      <button class="btn ghost" data-close="mEdit" type="button">ปิด</button>
+      <button class="btn" id="btnLoadBill" type="button">ดึงใบเบิก</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- Backend bridge: เรียก Apps Script Web App (URL อยู่ใน config.js) ---------- */
+const API_URL = (window.IYR_CONFIG && window.IYR_CONFIG.API_URL || '').trim();
+async function call(fn, ...args){
+  if (!API_URL) {                       // ยังไม่ตั้งค่า → ใช้ข้อมูลตัวอย่าง
+    await new Promise(r => setTimeout(r, 400));
+    return MOCK[fn](...args);
+  }
+  let res;
+  if (fn === 'submitRequisition') {
+    // ส่งเป็น text/plain เพื่อไม่ให้เบราว์เซอร์ทำ CORS preflight (Apps Script ไม่รองรับ)
+    res = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify(Object.assign({action:'submit'}, args[0])) });
+  } else {
+    const q = fn === 'getBill' ? 'action=getBill&billNo=' + encodeURIComponent(args[0]) : 'action=init';
+    res = await fetch(API_URL + (API_URL.includes('?') ? '&' : '?') + q);
+  }
+  if (!res.ok) throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (' + res.status + ')');
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error);
+  return out.data;
+}
+// ข้อมูลตัวอย่างเมื่อยังไม่ได้ใส่ API_URL ใน config.js (ไว้ทดสอบหน้าตาเท่านั้น)
+const MOCK = {
+  _bills:{}, _n:0,
+  getInitData(){ return {
+    departments:['Packing','Picking','QC','Receiving','Dispatch','Office'],
+    items:[['White  (เดี่ยว)',332],['O : White ( ขาวคู่ )',20],['Direct thermal',0],['สติ๊กเกอร์ห้องเย็น',15],
+      ['กระดาษทนความร้อน',8],['B : Purple ( ม่วง )',34],['C : Green ( เขียวเข้ม )',41],['D : Orange ( ส้ม )',45],
+      ['Blue ( ฟ้าเข้ม )',86],['Gray ( เทา )',21],['Q : Blue (ฟ้าอ่อน)',17],['N : Red (แดง)',47],['Z : Pink ( ชมพู )',39],
+      ['K : Gold ( ทอง )',41],['Green (เขียวอ่อน )',17],['T : Green ( เขียวตอง )',22],['X : Brown ( น้ำตาล )',16],
+      ['Y : Yellow ( เหลืองอ่อน )',21],['Y : Yellow ( เหลืองเข้ม )',34],['กล่องผักไม่เคลือบ18x27x19 (มัด) Amazon มะนาว',12],
+      ['กล่องผัก 28x43x18cm (มัด) กล่องผัก',9],['กล่องผัก ไม่มีโลโก้',5],['ล๊อคซีล',null]]
+      .map((x,i)=>({id:'C'+(i*3+3),name:x[0],balance:x[1],image:''}))
+  };},
+  submitRequisition(p){
+    const no = p.editBillNo || 'REQ-DEMO-' + String(++this._n).padStart(3,'0');
+    this._bills[no] = JSON.parse(JSON.stringify(p));
+    return {billNo:no, date:new Date().toLocaleString('th-TH'), edited:!!p.editBillNo};
+  },
+  getBill(no){ const b=this._bills[no]; if(!b) throw new Error('ไม่พบใบเบิก '+no);
+    return {billNo:no, shift:b.shift, department:b.department, requester:b.requester, issuer:b.issuer, items:b.items}; }
+};
+
+/* ---------- State ---------- */
+let ITEMS = [];
+const qty = {};             // id -> จำนวน
+let editBillNo = null;
+const $ = id => document.getElementById(id);
+
+function toast(msg, ok){
+  const t = $('toast'); t.textContent = msg; t.className = 'toast' + (ok ? ' ok' : '');
+  t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3000);
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function store(k, v){ try { v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch(e){} }
+function load(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
+
+/* สีของม้วนสติ๊กเกอร์ เดาจากชื่อสี */
+const COLORS = [
+  [/ม่วง|purple/i,'#8e44ad'],[/เขียวตอง/i,'#7cb342'],[/เขียวอ่อน/i,'#a5d6a7'],[/เขียว|green/i,'#2e7d32'],
+  [/ส้มอ่อน/i,'#ffcc80'],[/ส้ม|orange/i,'#f57c00'],[/ฟ้าอ่อน/i,'#90caf9'],[/ฟ้า|blue/i,'#1e88e5'],
+  [/เทา|gray|grey/i,'#9e9e9e'],[/แดง|red/i,'#e53935'],[/ชมพู|pink/i,'#f48fb1'],[/ทอง|gold/i,'#d4a017'],
+  [/น้ำตาล|brown/i,'#8d6e63'],[/เหลืองอ่อน/i,'#fff59d'],[/เหลือง|yellow/i,'#fdd835'],
+  [/white|ขาว|thermal|สติ๊กเกอร์|กระดาษ/i,'#eceff1']
+];
+function thumbHtml(it){
+  if (it.image) return `<img src="${esc(it.image)}" alt="" loading="lazy">`;
+  if (/กล่อง/.test(it.name)) return '<span class="box-ico">📦</span>';
+  if (/ซีล|seal/i.test(it.name)) return '<span class="box-ico">🔒</span>';
+  const c = (COLORS.find(([re]) => re.test(it.name)) || [0,'#cfd8dc'])[1];
+  return `<div class="roll" style="background:${c}"></div>`;
+}
+
+/* ---------- Render ---------- */
+function renderGrid(){
+  const q = $('search').value.trim().toLowerCase();
+  const list = ITEMS.filter(it => !q || it.name.toLowerCase().includes(q));
+  if (!list.length){ $('itemsWrap').innerHTML = '<p class="muted">ไม่พบรายการ</p>'; return; }
+  $('itemsWrap').innerHTML = '<div class="items">' + list.map(it => {
+    const n = qty[it.id] || 0;
+    const b = it.balance;
+    const stk = b === null ? '<span class="stk">ไม่มีข้อมูลคงเหลือ</span>'
+      : `<span class="stk ${b<=0?'out':b<=10?'low':''}">คงเหลือ ${b.toLocaleString()}</span>`;
+    return `<div class="item ${n?'sel':''}" data-id="${it.id}">
+      <div class="thumb">${thumbHtml(it)}</div>
+      <div class="info"><div class="nm">${esc(it.name)}</div>${stk}</div>
+      <div class="qty">
+        <button type="button" data-d="-1" ${n<=0?'disabled':''} aria-label="ลด">−</button>
+        <input type="number" inputmode="numeric" min="0" value="${n}" aria-label="จำนวน">
+        <button type="button" class="plus" data-d="1" aria-label="เพิ่ม">+</button>
+      </div></div>`;
+  }).join('') + '</div>';
+}
+function setQty(id, n){
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  const it = ITEMS.find(x => x.id === id);
+  if (it && it.balance !== null && n > it.balance){ n = Math.max(0, it.balance); toast('จำนวนเกินยอดคงเหลือ (' + it.balance + ')'); }
+  if (n) qty[id] = n; else delete qty[id];
+  updateBar();
+}
+function updateBar(){
+  const ids = Object.keys(qty);
+  $('cntItems').textContent = ids.length;
+  $('cntQty').textContent = ids.reduce((s, k) => s + qty[k], 0).toLocaleString();
+}
+function selected(){ return ITEMS.filter(it => qty[it.id]).map(it => ({id:it.id, name:it.name, qty:qty[it.id]})); }
+
+$('itemsWrap').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-d]'); if (!btn) return;
+  const id = btn.closest('.item').dataset.id;
+  setQty(id, (qty[id] || 0) + Number(btn.dataset.d)); renderGrid();
+});
+$('itemsWrap').addEventListener('change', e => {
+  if (e.target.matches('input')){ setQty(e.target.closest('.item').dataset.id, e.target.value); renderGrid(); }
+});
+$('search').addEventListener('input', renderGrid);
+
+/* ---------- Signature pads ---------- */
+const pads = {};
+function setupPad(id){
+  const cv = $(id), ctx = cv.getContext('2d');
+  const p = pads[id] = {cv, ctx, dirty:false, drawing:false};
+  const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointerdown', e => { p.drawing = true; p.dirty = true; cv.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...pos(e)); });
+  cv.addEventListener('pointermove', e => { if (!p.drawing) return; ctx.lineTo(...pos(e)); ctx.stroke(); });
+  ['pointerup','pointercancel'].forEach(t => cv.addEventListener(t, () => p.drawing = false));
+}
+function resetPad(id){
+  const p = pads[id], cv = p.cv, r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  p.ctx.setTransform(dpr,0,0,dpr,0,0);
+  p.ctx.lineWidth = 2.2; p.ctx.lineCap = 'round'; p.ctx.lineJoin = 'round'; p.ctx.strokeStyle = '#111';
+  p.dirty = false;
+}
+setupPad('sigReq'); setupPad('sigIss');
+document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => resetPad(b.dataset.clear));
+
+/* ---------- Review ---------- */
+function openModal(id){ $(id).classList.add('show'); }
+function closeModal(id){ $(id).classList.remove('show'); }
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => closeModal(b.dataset.close));
+
+$('btnReview').onclick = () => {
+  const shift = $('shift').value, dept = $('dept').value, name = $('requester').value.trim();
+  if (!shift || !dept || !name) return toast('กรุณากรอกข้อมูลผู้เบิกให้ครบ (กะ แผนก ชื่อ)');
+  const sel = selected();
+  if (!sel.length) return toast('กรุณาเลือกรายการที่ต้องการเบิก');
+  $('reviewMeta').innerHTML = `${esc(shift)} · แผนก ${esc(dept)} · ผู้เบิก <b>${esc(name)}</b>` + (editBillNo ? ` · แก้ไข ${esc(editBillNo)}` : '');
+  $('reviewBody').innerHTML = sel.map((s, i) => `<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="n">${s.qty.toLocaleString()}</td></tr>`).join('')
+    + `<tr><th colspan="2">รวม</th><th class="n">${sel.reduce((a,s)=>a+s.qty,0).toLocaleString()}</th></tr>`;
+  $('sigReqName').textContent = name;
+  openModal('mReview');
+  requestAnimationFrame(() => { resetPad('sigReq'); resetPad('sigIss'); });
+};
+$('btnBack').onclick = () => closeModal('mReview');
+
+$('btnSubmit').onclick = async () => {
+  if (!pads.sigReq.dirty) return toast('กรุณาเซ็นชื่อผู้เบิก');
+  if (!pads.sigIss.dirty) return toast('กรุณาเซ็นชื่อผู้จ่าย');
+  if (!$('issuer').value.trim()) return toast('กรุณากรอกชื่อผู้จ่าย');
+  const payload = {
+    shift: $('shift').value, department: $('dept').value, requester: $('requester').value.trim(),
+    issuer: $('issuer').value.trim(), items: selected(),
+    sigRequester: pads.sigReq.cv.toDataURL('image/png'), sigIssuer: pads.sigIss.cv.toDataURL('image/png'),
+    editBillNo: editBillNo
+  };
+  const btn = $('btnSubmit'); btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+  try {
+    const res = await call('submitRequisition', payload);
+    store('iyr_lastBill', res.billNo);
+    store('iyr_requester', payload.requester); store('iyr_dept', payload.department); store('iyr_shift', payload.shift);
+    closeModal('mReview');
+    showBill(res, payload);
+  } catch(e){
+    toast('บันทึกไม่สำเร็จ: ' + (e.message || e));
+  } finally { btn.disabled = false; btn.textContent = 'ยืนยันการเบิก'; }
+};
+
+/* ---------- Bill ---------- */
+function showBill(res, p){
+  const total = p.items.reduce((a, s) => a + s.qty, 0);
+  $('bill').innerHTML = `
+    <div class="bh">
+      <div><h2>ใบเบิกวัสดุสิ้นเปลือง</h2><div class="muted">IYR Consumable</div></div>
+      <div style="text-align:right"><div class="stamp">${res.edited ? 'แก้ไขแล้ว' : 'บันทึกแล้ว'}</div>
+        <div style="margin-top:6px;font-weight:700">${esc(res.billNo)}</div></div>
+    </div>
+    <div class="meta">
+      <div><span class="muted">วันที่:</span> ${esc(res.date)}</div>
+      <div><span class="muted">กะ:</span> ${esc(p.shift)}</div>
+      <div><span class="muted">แผนก:</span> ${esc(p.department)}</div>
+      <div><span class="muted">ผู้เบิก:</span> ${esc(p.requester)}</div>
+    </div>
+    <table><thead><tr><th>#</th><th>รายการ</th><th class="n">จำนวน</th></tr></thead><tbody>
+      ${p.items.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="n">${s.qty.toLocaleString()}</td></tr>`).join('')}
+      <tr><th colspan="2">รวม ${p.items.length} รายการ</th><th class="n">${total.toLocaleString()}</th></tr>
+    </tbody></table>
+    <div class="bsig">
+      <div><img src="${p.sigRequester}" alt=""><div class="ln">ผู้เบิก: ${esc(p.requester)}</div></div>
+      <div><img src="${p.sigIssuer}" alt=""><div class="ln">ผู้จ่าย: ${esc(p.issuer)}</div></div>
+    </div>`;
+  openModal('mBill');
+}
+$('btnPrint').onclick = () => window.print();
+$('btnSaveImg').onclick = async () => {
+  if (typeof html2canvas === 'undefined') return toast('บันทึกรูปไม่ได้ ลองใช้ปุ่มพิมพ์ หรือแคปหน้าจอแทน');
+  const c = await html2canvas($('bill'), {scale:2, backgroundColor:'#fff'});
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png'); a.download = ($('bill').querySelector('.bh div[style] div:last-child')?.textContent || 'bill') + '.png';
+  a.click();
+};
+$('btnNew').onclick = () => {
+  closeModal('mBill');
+  Object.keys(qty).forEach(k => delete qty[k]);
+  exitEdit(); $('search').value = ''; $('issuer').value = '';
+  updateBar(); renderGrid(); window.scrollTo(0, 0);
+};
+
+/* ---------- Edit existing bill ---------- */
+$('btnEdit').onclick = () => {
+  const last = load('iyr_lastBill');
+  $('editInput').value = last;
+  $('lastBillHint').textContent = last ? 'ใบเบิกล่าสุดจากเครื่องนี้: ' + last : '';
+  openModal('mEdit');
+};
+$('btnLoadBill').onclick = async () => {
+  const no = $('editInput').value.trim();
+  if (!no) return toast('กรุณากรอกเลขที่ใบเบิก');
+  const btn = $('btnLoadBill'); btn.disabled = true;
+  try {
+    const b = await call('getBill', no);
+    Object.keys(qty).forEach(k => delete qty[k]);
+    b.items.forEach(x => { const it = ITEMS.find(i => i.name.trim() === x.name.trim()); if (it) qty[it.id] = x.qty; });
+    $('shift').value = b.shift; ensureDept(b.department); $('dept').value = b.department; $('requester').value = b.requester;
+    $('issuer').value = b.issuer || '';
+    editBillNo = b.billNo; $('editNo').textContent = b.billNo; $('editBanner').style.display = 'block';
+    closeModal('mEdit'); updateBar(); renderGrid(); toast('ดึงใบเบิก ' + b.billNo + ' แล้ว', true);
+  } catch(e){ toast(e.message || String(e)); }
+  finally { btn.disabled = false; }
+};
+function exitEdit(){ editBillNo = null; $('editBanner').style.display = 'none'; }
+$('cancelEdit').onclick = () => { exitEdit(); Object.keys(qty).forEach(k => delete qty[k]); updateBar(); renderGrid(); };
+function ensureDept(d){
+  if (d && ![...$('dept').options].some(o => o.value === d)) $('dept').add(new Option(d, d));
+}
+
+/* ---------- Init ---------- */
+(async function init(){
+  try {
+    const data = await call('getInitData');
+    ITEMS = data.items || [];
+    data.departments.forEach(ensureDept);
+    $('requester').value = load('iyr_requester');
+    $('shift').value = load('iyr_shift');
+    const d = load('iyr_dept'); if (d) { ensureDept(d); $('dept').value = d; }
+    renderGrid();
+    if (!API_URL) toast('โหมดตัวอย่าง: ยังไม่ได้ใส่ API_URL ใน config.js ข้อมูลจะไม่ถูกบันทึก');
+  } catch(e){
+    $('itemsWrap').innerHTML = '<p class="muted">โหลดรายการไม่สำเร็จ: ' + esc(e.message || e) + '</p>';
+  }
+})();
+</script>
+</body>
+</html>
