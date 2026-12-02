@@ -261,10 +261,15 @@ const COLORS = [
   [/white|ขาว|thermal|สติ๊กเกอร์|กระดาษ/i,'#eceff1']
 ];
 function thumbHtml(it){
-  // รูปสินค้า: ใช้ URL จากชีตก่อน ไม่มีก็ใช้ images/<id>.webp (id = คอลัมน์ในชีต เช่น C3)
-  // ถ้าโหลดรูปไม่ได้จะสลับเป็นไอคอนแทน
-  const src = it.image || ('images/' + encodeURIComponent(it.id) + '.webp');
-  return `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(fallbackIcon(this.dataset.n))" data-n="${esc(it.name)}">`;
+  // รูปสินค้า: ใช้ images/<id>.webp ใน repo ก่อน (id = คอลัมน์ในชีต เช่น C3)
+  // ถ้าไม่มี ลองรูปจากชีต แล้วค่อยสลับเป็นไอคอน
+  const src = 'images/' + encodeURIComponent(it.id) + '.webp';
+  return `<img src="${esc(src)}" alt="" loading="lazy" onerror="imgFail(this)" data-alt="${esc(it.image || '')}" data-n="${esc(it.name)}">`;
+}
+function imgFail(img){
+  const alt = img.dataset.alt;
+  if (alt) { img.dataset.alt = ''; img.src = alt; return; }
+  img.replaceWith(fallbackIcon(img.dataset.n));
 }
 function fallbackIcon(name){
   const t = document.createElement('template'); t.innerHTML = iconHtml({name: name || ''}); return t.content.firstChild;
