@@ -9,7 +9,7 @@
  *   แถว 2  = ชื่อสินค้า (หัวกลุ่ม 1 ชื่อ ต่อหลายคอลัมน์)
  *   แถว 3  = หัวคอลัมน์ย่อย (รับเข้า / เบิก / ดวง / คงเหลือ)
  *   คอลัมน์ B ตั้งแต่แถว 4 = วันที่
- * ข้อมูลการเบิกบันทึกลงแท็บ "Log" (สร้างให้อัตโนมัติ) ไม่แตะตารางเดิม
+ * ข้อมูลการเบิกบันทึกลงแท็บ "Raw_Data" (transaction log, สร้างให้อัตโนมัติ) ไม่แตะตารางเดิม
  */
 
 // ===== ตั้งค่า =====
@@ -21,15 +21,12 @@ const CONFIG = {
   FIRST_DATA_ROW: 4,
   BALANCE_LABEL: 'คงเหลือ',
   EXCLUDE: ['Sum'],                  // หัวกลุ่มที่ขึ้นต้นด้วยคำเหล่านี้จะไม่แสดง
-  LOG_SHEET: 'Log',
+  RAW_SHEET: 'Raw_Data',            // แท็บเก็บ transaction log
   SETTINGS_SHEET: 'Settings',
   SIGNATURE_FOLDER: 'IYR Consumable – ลายเซ็น',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_DEPARTMENTS: ['Packing', 'Picking', 'QC', 'Receiving', 'Dispatch', 'Office'],
 };
-
-const LOG_HEADERS = ['Timestamp', 'เลขที่ใบเบิก', 'วันที่', 'กะ', 'แผนก', 'ชื่อผู้เบิก',
-  'รายการ', 'จำนวน', 'ลายเซ็นผู้เบิก', 'ชื่อผู้จ่าย', 'ลายเซ็นผู้จ่าย', 'สถานะ'];
 
 // ===== Web app API (หน้าเว็บอยู่บน GitHub Pages เรียกมาที่นี่) =====
 // GET  ?action=init               → แผนก + รายการสินค้า
@@ -63,6 +60,7 @@ function respond_(fn) {
 
 /** ข้อมูลเริ่มต้นของหน้าเว็บ: แผนก + รายการสินค้าพร้อมยอดคงเหลือ */
 function getInitData() {
+  getRawSheet_(); // สร้างแท็บ Raw_Data ไว้ก่อน (ครั้งแรก)
   return { departments: getDepartments_(), items: getItems_() };
 }
 
@@ -155,7 +153,20 @@ function findImage_(formulas, values, start, end) {
   return '';
 }
 
-// ===== บันทึกใบเบิก =====
+// ===== บันทึกใบเบิก (Raw_Data = transaction log แบบเพิ่มแถวอย่างเดียว) =====
+// 1 แถว = 1 รายการสินค้าใน 1 ใบเบิก
+// การแก้ไขใบเบิกจะไม่ลบ/ทับแถวเดิม แต่เพิ่มแถว "กลับรายการ" (จำนวนติดลบ) แล้วเพิ่มเวอร์ชันใหม่
+// ดังนั้นรวมคอลัมน์ "จำนวน" ได้ยอดเบิกสุทธิที่ถูกต้องเสมอ (ใช้ทำ Pivot ได้ทันที)
+const RAW = {
+  TXN: 0, TS: 1, DATE: 2, TIME: 3, MONTH: 4, BILL: 5, VER: 6, TYPE: 7, SHIFT: 8, DEPT: 9,
+  REQ: 10, ISS: 11, ITEM_ID: 12, ITEM: 13, QTY: 14, BAL: 15, SIG_REQ: 16, SIG_ISS: 17, SOURCE: 18, NOTE: 19,
+};
+const RAW_HEADERS = ['Txn ID', 'Timestamp', 'วันที่', 'เวลา', 'เดือน', 'เลขที่ใบเบิก', 'Version', 'ประเภท',
+  'กะ', 'แผนก', 'ผู้เบิก', 'ผู้จ่าย', 'รหัสสินค้า (คอลัมน์)', 'รายการ', 'จำนวน', 'คงเหลือในชีต ณ ตอนเบิก',
+  'ลายเซ็นผู้เบิก', 'ลายเซ็นผู้จ่าย', 'ช่องทาง', 'หมายเหตุ'];
+const TYPE_ISSUE = 'เบิก';
+const TYPE_REVERSE = 'กลับรายการ (แก้ไข)';
+
 /**
  * payload = { shift, department, requester, issuer,
  *             items:[{id,name,qty}], sigRequester, sigIssuer (dataURL),
@@ -164,96 +175,143 @@ function findImage_(formulas, values, start, end) {
 function submitRequisition(payload) {
   if (!payload || !payload.items || !payload.items.length) throw new Error('ไม่มีรายการที่เบิก');
   if (!payload.shift || !payload.department || !payload.requester) throw new Error('ข้อมูลผู้เบิกไม่ครบ');
+  const items = payload.items.filter(it => Number(it.qty) > 0);
+  if (!items.length) throw new Error('ไม่มีรายการที่เบิก');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const sh = getLogSheet_();
+    const sh = getRawSheet_();
+    const data = readRaw_(sh);
     const now = new Date();
     const tz = CONFIG.TIMEZONE;
-    let billNo = payload.editBillNo;
+    const stamp = Utilities.formatDate(now, tz, 'yyMMddHHmmss');
+    const rnd = Utilities.getUuid().slice(0, 4).toUpperCase();   // กันซ้ำเมื่อส่งพร้อมกันในวินาทีเดียว
+    let seq = 0;
+    const txn = () => 'TXN-' + stamp + '-' + rnd + '-' + ('00' + (++seq)).slice(-3);
+    const base = (billNo, ver, type) => {
+      const r = new Array(RAW_HEADERS.length).fill('');
+      r[RAW.TS] = now;
+      r[RAW.DATE] = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+      r[RAW.TIME] = Utilities.formatDate(now, tz, 'HH:mm:ss');
+      r[RAW.MONTH] = Utilities.formatDate(now, tz, 'yyyy-MM');
+      r[RAW.BILL] = billNo; r[RAW.VER] = ver; r[RAW.TYPE] = type;
+      r[RAW.SOURCE] = 'Web form';
+      return r;
+    };
 
-    if (billNo) {
-      markBill_(sh, billNo, 'ยกเลิก (แก้ไข)');
+    const rows = [];
+    let billNo, ver = 1;
+    if (payload.editBillNo) {
+      billNo = String(payload.editBillNo).trim().toUpperCase();
+      const active = activeRows_(data, billNo);
+      if (!active.rows.length) throw new Error('ไม่พบใบเบิก ' + billNo);
+      ver = active.ver + 1;
+      // กลับรายการของเวอร์ชันเดิม (จำนวนติดลบ)
+      active.rows.forEach(o => {
+        const r = o.slice();
+        r[RAW.TXN] = txn(); r[RAW.TS] = now;
+        r[RAW.DATE] = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+        r[RAW.TIME] = Utilities.formatDate(now, tz, 'HH:mm:ss');
+        r[RAW.MONTH] = Utilities.formatDate(now, tz, 'yyyy-MM');
+        r[RAW.TYPE] = TYPE_REVERSE; r[RAW.QTY] = -Number(o[RAW.QTY]);
+        r[RAW.NOTE] = 'แก้ไขเป็น Version ' + ver;
+        rows.push(r);
+      });
     } else {
-      billNo = nextBillNo_(sh, now);
+      billNo = nextBillNo_(data, now);
     }
 
     const folder = getSigFolder_();
-    const sigReq = saveSignature_(folder, payload.sigRequester, billNo + '_ผู้เบิก');
-    const sigIss = saveSignature_(folder, payload.sigIssuer, billNo + '_ผู้จ่าย');
-    const dateStr = Utilities.formatDate(now, tz, 'dd/MM/yyyy');
+    const sigReq = saveSignature_(folder, payload.sigRequester, billNo + '_v' + ver + '_ผู้เบิก');
+    const sigIss = saveSignature_(folder, payload.sigIssuer, billNo + '_v' + ver + '_ผู้จ่าย');
 
-    const rows = payload.items
-      .filter(it => Number(it.qty) > 0)
-      .map(it => [now, billNo, dateStr, payload.shift, payload.department, payload.requester,
-        it.name, Number(it.qty), sigReq, payload.issuer || '', sigIss, 'ใช้งาน']);
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, LOG_HEADERS.length).setValues(rows);
+    // ยอดคงเหลือในชีต ณ ตอนเบิก (อ้างอิง)
+    const bal = {};
+    try { getItems_().forEach(it => bal[it.id] = it.balance); } catch (e) {}
+
+    items.forEach(it => {
+      const r = base(billNo, ver, TYPE_ISSUE);
+      r[RAW.TXN] = txn();
+      r[RAW.SHIFT] = payload.shift; r[RAW.DEPT] = payload.department;
+      r[RAW.REQ] = payload.requester; r[RAW.ISS] = payload.issuer || '';
+      r[RAW.ITEM_ID] = it.id || ''; r[RAW.ITEM] = String(it.name).replace(/\s+/g, ' ').trim();
+      r[RAW.QTY] = Number(it.qty);
+      r[RAW.BAL] = bal[it.id] === undefined || bal[it.id] === null ? '' : bal[it.id];
+      r[RAW.SIG_REQ] = sigReq; r[RAW.SIG_ISS] = sigIss;
+      if (ver > 1) r[RAW.NOTE] = 'แก้ไขจาก Version ' + (ver - 1);
+      rows.push(r);
+    });
+
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, RAW_HEADERS.length).setValues(rows);
 
     return {
       billNo: billNo,
+      version: ver,
       date: Utilities.formatDate(now, tz, 'dd/MM/yyyy HH:mm'),
-      edited: !!payload.editBillNo,
+      edited: ver > 1,
     };
   } finally {
     lock.releaseLock();
   }
 }
 
-/** ดึงใบเบิกเดิม (สถานะใช้งาน) เพื่อนำมาแก้ไข */
+/** ดึงใบเบิกเดิม (เวอร์ชันล่าสุด) เพื่อนำมาแก้ไข */
 function getBill(billNo) {
   billNo = String(billNo || '').trim().toUpperCase();
-  const sh = getLogSheet_();
-  const last = sh.getLastRow();
-  if (last < 2) throw new Error('ไม่พบใบเบิก ' + billNo);
-  const data = sh.getRange(2, 1, last - 1, LOG_HEADERS.length).getDisplayValues();
-  const rows = data.filter(r => r[1].toUpperCase() === billNo && r[11] === 'ใช้งาน');
-  if (!rows.length) throw new Error('ไม่พบใบเบิก ' + billNo + ' (หรือถูกยกเลิกแล้ว)');
-  const f = rows[0];
+  const active = activeRows_(readRaw_(getRawSheet_()), billNo);
+  if (!active.rows.length) throw new Error('ไม่พบใบเบิก ' + billNo);
+  const f = active.rows[0];
   return {
-    billNo: f[1], date: f[2], shift: f[3], department: f[4], requester: f[5], issuer: f[9],
-    items: rows.map(r => ({ name: r[6], qty: Number(r[7]) })),
+    billNo: billNo, version: active.ver, date: f[RAW.DATE], shift: f[RAW.SHIFT], department: f[RAW.DEPT],
+    requester: f[RAW.REQ], issuer: f[RAW.ISS],
+    items: active.rows.map(r => ({ id: r[RAW.ITEM_ID], name: r[RAW.ITEM], qty: Number(r[RAW.QTY]) })),
   };
 }
 
-function getLogSheet_() {
+/** แถว "เบิก" ของเวอร์ชันล่าสุดของใบเบิก */
+function activeRows_(data, billNo) {
+  const issues = data.filter(r => String(r[RAW.BILL]).toUpperCase() === billNo && r[RAW.TYPE] === TYPE_ISSUE);
+  if (!issues.length) return { ver: 0, rows: [] };
+  const ver = Math.max.apply(null, issues.map(r => Number(r[RAW.VER]) || 1));
+  return { ver: ver, rows: issues.filter(r => (Number(r[RAW.VER]) || 1) === ver) };
+}
+
+function readRaw_(sh) {
+  const last = sh.getLastRow();
+  return last < 2 ? [] : sh.getRange(2, 1, last - 1, RAW_HEADERS.length).getValues();
+}
+
+/** สร้างแท็บ Raw_Data พร้อมหัวตาราง/รูปแบบ ถ้ายังไม่มี */
+function getRawSheet_() {
   const ss = SpreadsheetApp.getActive();
-  let sh = ss.getSheetByName(CONFIG.LOG_SHEET);
+  let sh = ss.getSheetByName(CONFIG.RAW_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(CONFIG.LOG_SHEET);
-    sh.getRange(1, 1, 1, LOG_HEADERS.length).setValues([LOG_HEADERS])
-      .setFontWeight('bold').setBackground('#1e7a46').setFontColor('#ffffff');
+    sh = ss.insertSheet(CONFIG.RAW_SHEET);
+    sh.getRange(1, 1, 1, RAW_HEADERS.length).setValues([RAW_HEADERS])
+      .setFontWeight('bold').setBackground('#0b1210').setFontColor('#b8ff5c').setVerticalAlignment('middle');
     sh.setFrozenRows(1);
-    sh.getRange('A:A').setNumberFormat('dd/MM/yyyy HH:mm:ss');
+    sh.setRowHeight(1, 30);
+    sh.getRange('B:B').setNumberFormat('dd/MM/yyyy HH:mm:ss');
+    sh.getRange('C:E').setNumberFormat('@');           // เก็บวันที่/เวลา/เดือน เป็นข้อความ ISO ไว้กรองง่าย
+    sh.getRange('O:P').setNumberFormat('#,##0;[Red]-#,##0');
+    sh.getRange(1, 1, 1, RAW_HEADERS.length).createFilter();
+    sh.autoResizeColumns(1, RAW_HEADERS.length);
+    const extra = sh.getMaxColumns() - RAW_HEADERS.length;
+    if (extra > 0) sh.deleteColumns(RAW_HEADERS.length + 1, extra);
   }
   return sh;
 }
 
 /** เลขที่ใบเบิกรูปแบบ REQ-YYMMDD-001 นับใหม่ทุกวัน */
-function nextBillNo_(sh, now) {
+function nextBillNo_(data, now) {
   const prefix = 'REQ-' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyMMdd') + '-';
-  const last = sh.getLastRow();
   let max = 0;
-  if (last >= 2) {
-    sh.getRange(2, 2, last - 1, 1).getValues().forEach(r => {
-      const s = String(r[0]);
-      if (s.indexOf(prefix) === 0) max = Math.max(max, Number(s.slice(prefix.length)) || 0);
-    });
-  }
-  return prefix + ('00' + (max + 1)).slice(-3);
-}
-
-function markBill_(sh, billNo, status) {
-  const last = sh.getLastRow();
-  if (last < 2) throw new Error('ไม่พบใบเบิก ' + billNo);
-  const nos = sh.getRange(2, 2, last - 1, 1).getValues();
-  const st = sh.getRange(2, 12, last - 1, 1).getValues();
-  let found = false;
-  nos.forEach((r, i) => {
-    if (String(r[0]) === billNo && st[i][0] === 'ใช้งาน') { st[i][0] = status; found = true; }
+  data.forEach(r => {
+    const s = String(r[RAW.BILL]);
+    if (s.indexOf(prefix) === 0) max = Math.max(max, Number(s.slice(prefix.length)) || 0);
   });
-  if (!found) throw new Error('ไม่พบใบเบิก ' + billNo);
-  sh.getRange(2, 12, last - 1, 1).setValues(st);
+  return prefix + ('00' + (max + 1)).slice(-3);
 }
 
 function getSigFolder_() {
