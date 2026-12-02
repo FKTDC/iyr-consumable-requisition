@@ -667,7 +667,8 @@ $('btnLoadBill').onclick = async () => {
   try {
     const b = await call('getBill', no);
     Object.keys(qty).forEach(k => delete qty[k]);
-    b.items.forEach(x => { const it = ITEMS.find(i => i.name.trim() === x.name.trim()); if (it) qty[it.id] = x.qty; });
+    const norm = t => String(t || '').replace(/\s+/g, ' ').trim();
+    b.items.forEach(x => { const it = ITEMS.find(i => (x.id && i.id === x.id) || norm(i.name) === norm(x.name)); if (it) qty[it.id] = x.qty; });
     setShift(b.shift); ensureDept(b.department); $('dept').value = b.department; $('requester').value = b.requester;
     $('issuer').value = b.issuer || '';
     editBillNo = b.billNo; $('editNo').textContent = b.billNo; $('editBanner').style.display = 'flex';
