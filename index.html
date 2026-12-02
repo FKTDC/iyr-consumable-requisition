@@ -31,7 +31,8 @@
   .item{border:1.5px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:#fff;transition:border-color .15s}
   .item.sel{border-color:var(--green);box-shadow:0 0 0 2px var(--green-l)}
   .thumb{height:110px;display:flex;align-items:center;justify-content:center;background:#f7f8f7}
-  .thumb img{max-height:100px;max-width:90%;object-fit:contain}
+  .thumb{background:#fff}
+  .thumb img{max-height:104px;max-width:92%;object-fit:contain}
   .roll{width:62px;height:62px;border-radius:50%;box-shadow:inset 0 0 0 14px rgba(255,255,255,.55),0 2px 4px rgba(0,0,0,.15);position:relative}
   .roll::after{content:'';position:absolute;inset:24px;border-radius:50%;background:#fff;box-shadow:inset 0 1px 2px rgba(0,0,0,.2)}
   .box-ico{font-size:40px}
@@ -226,7 +227,7 @@ const MOCK = {
       ['K : Gold ( ทอง )',41],['Green (เขียวอ่อน )',17],['T : Green ( เขียวตอง )',22],['X : Brown ( น้ำตาล )',16],
       ['Y : Yellow ( เหลืองอ่อน )',21],['Y : Yellow ( เหลืองเข้ม )',34],['กล่องผักไม่เคลือบ18x27x19 (มัด) Amazon มะนาว',12],
       ['กล่องผัก 28x43x18cm (มัด) กล่องผัก',9],['กล่องผัก ไม่มีโลโก้',5],['ล๊อคซีล',null]]
-      .map((x,i)=>({id:'C'+(i*3+3),name:x[0],balance:x[1],image:''}))
+      .map((x,i)=>({id:'C'+[3,7,10,13,16,19,22,25,28,31,34,37,40,43,46,49,52,55,58,64,69,74,999][i],name:x[0],balance:x[1],image:''}))
   };},
   submitRequisition(p){
     const no = p.editBillNo || 'REQ-DEMO-' + String(++this._n).padStart(3,'0');
@@ -260,7 +261,15 @@ const COLORS = [
   [/white|ขาว|thermal|สติ๊กเกอร์|กระดาษ/i,'#eceff1']
 ];
 function thumbHtml(it){
-  if (it.image) return `<img src="${esc(it.image)}" alt="" loading="lazy">`;
+  // รูปสินค้า: ใช้ URL จากชีตก่อน ไม่มีก็ใช้ images/<id>.webp (id = คอลัมน์ในชีต เช่น C3)
+  // ถ้าโหลดรูปไม่ได้จะสลับเป็นไอคอนแทน
+  const src = it.image || ('images/' + encodeURIComponent(it.id) + '.webp');
+  return `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(fallbackIcon(this.dataset.n))" data-n="${esc(it.name)}">`;
+}
+function fallbackIcon(name){
+  const t = document.createElement('template'); t.innerHTML = iconHtml({name: name || ''}); return t.content.firstChild;
+}
+function iconHtml(it){
   if (/กล่อง/.test(it.name)) return '<span class="box-ico">📦</span>';
   if (/ซีล|seal/i.test(it.name)) return '<span class="box-ico">🔒</span>';
   const c = (COLORS.find(([re]) => re.test(it.name)) || [0,'#cfd8dc'])[1];
